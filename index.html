@@ -44,10 +44,21 @@ body.tv header .brand{font-size:17px}
 /* Versione: pastiglia accanto a Esci, si apre un piccolo riquadro */
 #ver{flex:none;padding:6px 10px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--mute);border-radius:999px}
 #ver[aria-expanded=true]{color:var(--fg);border-color:var(--accent)}
-#verbox{position:fixed;z-index:8;right:16px;top:calc(64px + env(safe-area-inset-top,0px));width:min(320px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
-#verbox b{font-size:17px}
-#verbox .mut{color:var(--mute);font-size:14px}
-#verbox .btn{justify-self:start;padding:9px 14px}
+#verbox{position:fixed;z-index:8;right:16px;top:calc(64px + env(safe-area-inset-top,0px));width:min(420px,calc(100vw - 32px));max-height:min(72vh,640px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+#verbox .vhead{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:-14px;background:var(--panel);margin:-14px -16px 0;padding:14px 16px 6px}
+#verbox .vhead b{font-size:18px}
+#verbox .mut{margin:0;color:var(--mute);font-size:14px}
+#verbox .btn{align-self:flex-start;padding:9px 14px}
+#verlist{display:flex;flex-direction:column;gap:6px}
+.vitem{display:block;width:100%;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:default}
+.vitem .vt{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.vitem .vt span{color:var(--mute);font-size:13px}
+.vitem em{font-style:normal;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--line);color:var(--fg)}
+.vitem.cur{border-color:var(--accent)}
+.vitem.new em{background:var(--accent);color:var(--accent-ink)}
+.vitem ul{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.4}
+.vitem li+li{margin-top:3px}
+.vitem:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 body.tv #verbox{top:52px}
 /* App */
 #app{height:100%;display:grid;grid-template-rows:auto 1fr}
@@ -942,30 +953,53 @@ $('#ppip').onclick=async()=>{
 $('#vid').addEventListener('enterpictureinpicture',()=>setMini(true));
 $('#out').onclick=()=>{store.del('xt');S.items={};S.cats={};$('#app').hidden=true;$('#login').hidden=false;focusEl($('#srv'))};
 
-/* ---------- Versione ---------- */
-/* App: numero della Release installata (apk-N). Web: data in cui GitHub Pages ha pubblicato la pagina */
-const VER=NATIVE&&BatTVNative.version?BatTVNative.version():null;
-const fmtDate=d=>d.toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric'})+' '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
-$('#ver').textContent=VER?'v'+VER:'web';
+/* ---------- Versione e novità ---------- */
+/* App: numero della versione installata (Release apk-N). Web: la pagina è sempre l'ultima versione pubblicata.
+   Le novità si leggono da GitHub: ogni Release dice da quale commit è compilata, i commit descrivono le modifiche. */
+const VER=NATIVE&&BatTVNative.version?+BatTVNative.version():null;
+const GH='https://api.github.com/repos/mikraz/battv/';
+const fmtD=d=>d.toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric'});
+let CHANGES=null;
+async function ghJson(p){const r=await fetch(GH+p,{headers:{Accept:'application/vnd.github+json'}});if(!r.ok)throw new Error(r.status);return r.json()}
+async function loadChanges(){
+  if(CHANGES)return CHANGES;
+  const [rels,coms]=await Promise.all([ghJson('releases?per_page=100'),ghJson('commits?per_page=100')]);
+  const vers=rels.map(r=>({n:+((r.tag_name||'').match(/^apk-(\d+)$/)||[])[1],sha:((r.body||'').match(/[0-9a-f]{40}/)||[])[0],date:r.published_at?new Date(r.published_at):null,items:[]}))
+    .filter(v=>v.n&&v.sha).sort((a,b)=>b.n-a.n);
+  const bySha=new Map();vers.forEach(v=>{if(!bySha.has(v.sha))bySha.set(v.sha,v)});
+  /* I commit arrivano dal più nuovo: ognuno finisce nella prima versione compilata da lui o da uno successivo */
+  let cur=null;const pending=[];
+  for(const c of coms){
+    const v=bySha.get(c.sha);if(v)cur=v;
+    const msg=(c.commit.message||'').split('\n')[0].replace(/\s*\(#\d+\)$/,'').trim();
+    if(!msg||/^Merge /.test(msg))continue;
+    (cur?cur.items:pending).push(msg);
+  }
+  CHANGES={vers:vers.filter(v=>v.items.length),latest:vers[0]?vers[0].n:null,pending};
+  return CHANGES;
+}
+function setVerLabel(n){$('#ver').textContent=n?'v.'+n:'v.–'}
+setVerLabel(VER);
+if(!NATIVE)loadChanges().then(c=>setVerLabel(c.latest)).catch(()=>{});
 function verClose(){$('#verbox').hidden=true;$('#ver').setAttribute('aria-expanded','false');focusEl($('#ver'))}
 async function verOpen(){
   const box=$('#verbox');box.hidden=false;$('#ver').setAttribute('aria-expanded','true');
-  const lm=new Date(document.lastModified);
-  const head=VER?`<b>BatTV v${VER}</b><span class="mut">Versione installata su questo dispositivo (Release apk-${VER})</span>`
-    :`<b>BatTV · versione web</b><span class="mut">${isNaN(lm)?'':'Pubblicata il '+esc(fmtDate(lm))}</span>`;
-  box.innerHTML=head+'<span class="mut" id="verlatest">Controllo l\'ultima versione su GitHub…</span><button class="btn ghost" id="verclose" type="button">Chiudi</button>';
+  box.innerHTML=`<div class="vhead"><b>BatTV ${VER?'v.'+VER:''}</b><button class="btn ghost" id="verclose" type="button">Chiudi</button></div><p class="mut" id="verstat">Carico le novità da GitHub…</p><div id="verlist"></div>`;
   focusEl($('#verclose'));
   try{
-    const r=await fetch('https://api.github.com/repos/mikraz/battv/releases/latest',{headers:{Accept:'application/vnd.github+json'}});
-    if(!r.ok)throw 0;const j=await r.json();
-    const n=+((j.tag_name||'').match(/^apk-(\d+)$/)||[])[1],when=j.published_at?fmtDate(new Date(j.published_at)):'';
-    if(box.hidden||!n)return;
-    const L=$('#verlatest');
-    if(VER){
-      if(n>+VER){L.innerHTML=`È disponibile la <b>v${n}</b> (${esc(when)}).`;const u=document.createElement('button');u.className='btn';u.type='button';u.id='verupd';u.textContent='Aggiorna ora';u.onclick=()=>{BatTVNative.checkUpdate();verClose()};box.insertBefore(u,$('#verclose'));focusEl(u)}
-      else L.textContent='È l\'ultima versione ('+when+').';
-    }else L.textContent=`Ultima app per TV: v${n}, del ${when}.`;
-  }catch(_){const L=$('#verlatest');if(L)L.textContent='Non riesco a controllare GitHub adesso.'}
+    const c=await loadChanges();if(box.hidden)return;
+    const mine=VER||c.latest;
+    if(!VER)box.querySelector('b').textContent='BatTV v.'+c.latest;
+    const st=$('#verstat');
+    if(VER&&c.latest>VER){
+      st.innerHTML=`È disponibile la <b>v.${c.latest}</b>. Le novità che ti mancano sono in evidenza.`;
+      const u=document.createElement('button');u.className='btn';u.type='button';u.textContent='Aggiorna ora';
+      u.onclick=()=>{BatTVNative.checkUpdate();verClose()};st.after(u);
+    }else st.textContent=VER?'È l\'ultima versione.':'Nel browser usi sempre l\'ultima versione.';
+    $('#verlist').innerHTML=c.vers.map(v=>`<button type="button" class="vitem${v.n>mine?' new':''}${v.n===mine?' cur':''}">
+      <span class="vt"><b>v.${v.n}</b>${v.date?`<span>${fmtD(v.date)}</span>`:''}${v.n===mine?`<em>${VER?'installata':'in uso'}</em>`:v.n>mine?'<em>nuova</em>':''}</span>
+      <ul>${v.items.map(m=>`<li>${esc(m)}</li>`).join('')}</ul></button>`).join('')||'<p class="mut">Nessuna novità trovata.</p>';
+  }catch(_){const st=$('#verstat');if(st)st.textContent='Non riesco a leggere le novità da GitHub adesso. Riprova tra poco.'}
 }
 $('#ver').onclick=()=>$('#verbox').hidden?verOpen():verClose();
 $('#verbox').addEventListener('click',e=>{if(e.target.id==='verclose')verClose()});
