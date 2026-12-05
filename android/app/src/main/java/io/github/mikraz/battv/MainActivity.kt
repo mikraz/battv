@@ -187,6 +187,17 @@ class MainActivity : ComponentActivity() {
             else imm.hideSoftInputFromWindow(web.windowToken, 0)
         }
 
+        /** Numero di versione installata, lo stesso della Release su GitHub (apk-N): versionCode - 1 */
+        @JavascriptInterface
+        fun version(): String {
+            val code = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
+            return (code - 1).toString()
+        }
+
+        /** Controlla subito se c'è un aggiornamento (dal pannello versione) */
+        @JavascriptInterface
+        fun checkUpdate() = runOnUiThread { Updater.check(this@MainActivity, manual = true) }
+
         @JavascriptInterface
         fun toast(msg: String) = runOnUiThread {
             Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()

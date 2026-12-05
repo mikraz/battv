@@ -27,7 +27,9 @@ object Updater {
     private var pending: File? = null
     private var asked = false
 
-    fun check(a: Activity) {
+    /** manual = premuto dal pannello versione: avvisa anche se non c'è niente da aggiornare */
+    fun check(a: Activity, manual: Boolean = false) {
+        if (manual) asked = false
         if (asked) return
         Thread {
             try {
@@ -39,7 +41,10 @@ object Updater {
                 val n = Regex("^apk-(\\d+)$").find(j.optString("tag_name"))?.groupValues?.get(1)?.toLongOrNull() ?: return@Thread
                 val remote = n + 1
                 val local = PackageInfoCompat.getLongVersionCode(a.packageManager.getPackageInfo(a.packageName, 0))
-                if (remote <= local) return@Thread
+                if (remote <= local) {
+                    if (manual) a.runOnUiThread { Toast.makeText(a, "Hai già l'ultima versione.", Toast.LENGTH_SHORT).show() }
+                    return@Thread
+                }
                 val assets = j.optJSONArray("assets") ?: return@Thread
                 var url: String? = null
                 for (i in 0 until assets.length()) {
@@ -50,6 +55,7 @@ object Updater {
                 a.runOnUiThread { if (!a.isFinishing && !asked) ask(a, u) }
             } catch (_: Exception) {
                 // Niente rete o GitHub non raggiungibile: si riprova al prossimo avvio
+                if (manual) a.runOnUiThread { Toast.makeText(a, "GitHub non raggiungibile: riprova più tardi.", Toast.LENGTH_SHORT).show() }
             }
         }.start()
     }
